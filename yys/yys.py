@@ -212,7 +212,7 @@ class Worker(QObject):
                         if refresh==0:
                             cishu=cishu+1
                         self.message_output('挑战次数：'+str(cishu)+'/'+str(self.cishu_max))
-                        t=random.randint(500,750)/100
+                        t=random.randint(100,200)/100
                     else:
                         self.message_output(i)
                         t = random.randint(50,100) / 100
@@ -244,26 +244,6 @@ class Worker(QObject):
                 self.message_output('体力不足')
                 return
 
-            #如果队友推出则自己也退出
-            want = self.imgs['tiaozhanhuise']
-            size = want[0].shape
-            h, w , ___ = size
-            target = screen
-            pts = action.locate(target,want,0)
-            if not len(pts) == 0:
-                self.message_output('队友已退出')
-                want = self.imgs['likaiduiwu']
-                size = want[0].shape
-                h, w , ___ = size
-                target = screen
-                pts = action.locate(target,want,0)
-                if not len(pts) == 0:
-                    xy = action.cheat(pts[0], w, h-10 )
-                    action.touch(xy,self.thread_id)
-                    t = random.randint(15,30) / 100
-                    if self.sleep_fast(t): return
-                    
-            
             #自动点击通关结束后的页面
             for i in ['jujue','moren','queding','querenyuhun','zhidao',\
                       'ying','jiangli','jiangli2','jixu',\
@@ -295,7 +275,7 @@ class Worker(QObject):
                             break
                         t = random.randint(150,300) / 100
                     else:
-                        t = random.randint(15,30) / 100
+                        t = random.randint(0,15) / 100
                     self.message_output(i)
                     xy = action.cheat(pts[0], w, h-10 )
                     action.touch(xy,self.thread_id)
