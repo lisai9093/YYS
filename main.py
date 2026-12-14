@@ -260,6 +260,9 @@ class MainWindow(QMainWindow):
         pushButton_start.setText('开始')
         pushButton_restart.setEnabled(True)
         textBrowser.append('脚本已结束！')
+        if action.devices_tab[thread_id] is None:
+            self.tabWidget.setTabText(thread_id, f'设备{thread_id+1}：桌面版')
+            pushButton_restart.setText('连接ADB')
         action.alarm(1)
         
         pushButton_start.setEnabled(True)
@@ -270,7 +273,13 @@ class MainWindow(QMainWindow):
         from PyQt6.QtGui import QPixmap, QImage
         textBrowser=self.tab[thread_id].textBrowser
         #截屏
-        screen=action.screenshot(thread_id)
+        try:
+            screen=action.screenshot(thread_id)
+        except action.AdbDeviceDisconnected as error:
+            textBrowser.append(str(error))
+            self.tabWidget.setTabText(thread_id, f'设备{thread_id+1}：桌面版')
+            self.tab[thread_id].pushButton_restart.setText('连接ADB')
+            return
         if isinstance(screen, int) and screen == -1:
             textBrowser.append('截图失败')
             return

@@ -50,6 +50,57 @@ def parse_adb_devices(output):
     return devices
 
 
+class AdbDeviceDisconnected(RuntimeError):
+    """Raised when an ADB command reports that its selected device is missing."""
+
+
+def _device_not_found(output, device):
+    output = output.lower()
+    device = device.lower()
+    return any(
+        message in output
+        for message in (
+            f"device '{device}' not found",
+            f'device "{device}" not found',
+            f'device {device} not found',
+        )
+    )
+
+
+def _disconnect_adb_device(device):
+    try:
+        result = subprocess.run(
+            [adb_path, 'disconnect', device],
+            shell=False,
+            capture_output=True,
+            check=False,
+        )
+    except OSError as error:
+        return f'；执行 adb disconnect 失败：{error}'
+
+    if result.returncode != 0:
+        output = (result.stdout + result.stderr).decode('utf-8', errors='replace').strip()
+        if output:
+            return f'；adb disconnect 返回错误：{output}'
+    return ''
+
+
+def _run_device_adb(thread_id, arguments, **kwargs):
+    device = devices_tab[thread_id]
+    command = [adb_path, '-s', device, *arguments]
+    result = subprocess.run(command, shell=False, capture_output=True, **kwargs)
+    output = (result.stdout + result.stderr).decode('utf-8', errors='replace')
+    if not _device_not_found(output, device):
+        return result
+
+    disconnect_error = _disconnect_adb_device(device)
+    adb_enable[thread_id] = False
+    devices_tab[thread_id] = None
+    raise AdbDeviceDisconnected(
+        f'ADB设备 {device} 已丢失，脚本已停止并尝试断开连接{disconnect_error}'
+    )
+
+
 class DeviceSelectionDialog(QDialog):
     def __init__(
         self,
@@ -151,7 +202,13 @@ class DeviceSelectionDialog(QDialog):
         except OSError as error:
             self.status_label.setText(f'ADB连接失败：{error}')
             return False
-        output = result.stdout.decode('utf-8', errors='replace').strip()
+        output = (result.stdout + result.stderr).decode('utf-8', errors='replace').strip()
+        if _device_not_found(output, device):
+            disconnect_error = _disconnect_adb_device(device)
+            self.status_label.setText(
+                f'ADB设备 {device} 已丢失，已尝试断开连接{disconnect_error}'
+            )
+            return False
         if output:
             self.status_label.setText(output)
 
@@ -270,7 +327,13 @@ def startup(window):
         devices_tab[thread_id]=device
         adb_enable[thread_id]=True
         #change resolution
-        screen=screenshot(thread_id)
+        try:
+            screen=screenshot(thread_id)
+        except AdbDeviceDisconnected as error:
+            textBrowser.append(str(error))
+            window.tabWidget.setTabText(thread_id, f'设备{thread_id+1}：桌面版')
+            pushButton_restart.setText('连接ADB')
+            return
         if not (isinstance(screen, int) and screen == -1):
             w=screen.shape[0]
             h=screen.shape[1]
@@ -288,12 +351,22 @@ def startup(window):
             textBrowser.append('无需修改分辨率')
         else:
             if w>h:
-                comm=[adb_path,"-s",device,"shell","wm","size","1136x640"]
-                subprocess.run(comm,shell=False)
+                try:
+                    _run_device_adb(thread_id, ["shell", "wm", "size", "1136x640"])
+                except AdbDeviceDisconnected as error:
+                    textBrowser.append(str(error))
+                    window.tabWidget.setTabText(thread_id, f'设备{thread_id+1}：桌面版')
+                    pushButton_restart.setText('连接ADB')
+                    return
                 textBrowser.append('修改成桌面版分辨率: 1136x640')
             elif w<=h:
-                comm=[adb_path,"-s",device,"shell","wm","size","640x1136"]
-                subprocess.run(comm,shell=False)
+                try:
+                    _run_device_adb(thread_id, ["shell", "wm", "size", "640x1136"])
+                except AdbDeviceDisconnected as error:
+                    textBrowser.append(str(error))
+                    window.tabWidget.setTabText(thread_id, f'设备{thread_id+1}：桌面版')
+                    pushButton_restart.setText('连接ADB')
+                    return
                 textBrowser.append('修改成桌面版分辨率: 640x1136')
     else:
         textBrowser.append('未监测到ADB设备，默认使用桌面版')
@@ -326,8 +399,10 @@ def reset_resolution(window):
     pushButton_restart=window.tab[thread_id].pushButton_restart
     if adb_enable[thread_id]:
         textBrowser.append('重置安卓分辨率')
-        comm=[adb_path,"-s",devices_tab[thread_id],"shell","wm","size","reset"]
-        subprocess.run(comm,shell=False)
+        try:
+            _run_device_adb(thread_id, ["shell", "wm", "size", "reset"])
+        except AdbDeviceDisconnected as error:
+            textBrowser.append(str(error))
         #remove device info
         devices_tab[thread_id]=None
         adb_enable[thread_id]=False
@@ -341,7 +416,6 @@ def screenshot(thread_id):
     if adb_enable[thread_id]:
         if not devices_tab[thread_id]:
             return -1
-        comm=[adb_path,"-s",devices_tab[thread_id],"shell","screencap","-p"]
         #隐藏终端窗口
         if sys.platform=='win32':
             startupinfo = subprocess.STARTUPINFO()
@@ -353,10 +427,13 @@ def screenshot(thread_id):
                 "creationflags": creationflags,
                 "start_new_session": True,
             }
-            image_bytes = subprocess.run(comm,shell=False,stdout=subprocess.PIPE,stderr=subprocess.PIPE,**invisibledict)
+            image_bytes = _run_device_adb(
+                thread_id, ["shell", "screencap", "-p"], **invisibledict
+            ).stdout
         else:
-            image_bytes = subprocess.run(comm,shell=False,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-        image_bytes=image_bytes.stdout
+            image_bytes = _run_device_adb(
+                thread_id, ["shell", "screencap", "-p"]
+            ).stdout
         image_array=numpy.frombuffer(image_bytes, numpy.uint8)
         #sometime numpy returns empty
         if image_array.size != 0:
@@ -509,9 +586,9 @@ def cheat(p, w, h):
 def touch(pos,thread_id):
     x, y = pos
     if adb_enable[thread_id]:
-        comm=[adb_path,"-s",devices_tab[thread_id],"shell","input","tap",str(x),str(y)]
-        #textBrowser.append('Command: ',comm)
-        subprocess.run(comm,shell=False)
+        _run_device_adb(
+            thread_id, ["shell", "input", "tap", str(x), str(y)]
+        )
     else:
         pyautogui.click(pos)
 
@@ -524,10 +601,10 @@ def swipe(pos,thread_id,dx,dy):
     y1=y+dy
     
     if adb_enable[thread_id]:
-        comm=[adb_path,"-s",devices_tab[thread_id],"shell","input","touchscreen","swipe",str(x),str(y),str(x1),str(y1)]
-        #print(comm)
-        #textBrowser.append('Command: ',comm)
-        subprocess.run(comm,shell=False)
+        _run_device_adb(
+            thread_id,
+            ["shell", "input", "touchscreen", "swipe", str(x), str(y), str(x1), str(y1)],
+        )
     else:
         # Move to the starting point and press the left mouse button
         pyautogui.moveTo(pos)
