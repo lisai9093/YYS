@@ -107,7 +107,7 @@ class Worker(QObject):
     def huodong_shua(self):
         cishu=0
         t=1
-        t_max=60
+        t_max=30
         tstart=time.perf_counter()
 
         while self.isRunning:
@@ -119,7 +119,7 @@ class Worker(QObject):
                     cishu=cishu+1
                     action.touch(pts[0],self.thread_id)
                     self.message_output('检测到'+name+'，已点击'+'；运行次数：'+str(cishu))
-                    if self.sleep_fast(1): return
+                    if self.sleep_fast(30): return
                     break
 
             for name in ('anzhuang', 'anzhuang2', 'xiazai','xiazai2','lingqu','jiazaishibai2'):
@@ -127,10 +127,10 @@ class Worker(QObject):
                 delta_t=tend-tstart
                 pts=action.locate(screen,self.imgs[name],0)
                 if pts or delta_t>t_max:
-                    h=640
+                    h=640jkhhjkhjkjkhjhkjh 
                     w=1136
                     tstart=time.perf_counter()
-                    xy=500,random.randint(h-100,h-50)
+                    xy=100,random.randint(h-100,h-50)
                     action.swipe(xy,self.thread_id,0,-800)
                     cishu=cishu+1
                     if pts:
