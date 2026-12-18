@@ -428,11 +428,11 @@ def screenshot(thread_id):
                 "start_new_session": True,
             }
             image_bytes = _run_device_adb(
-                thread_id, ["shell", "screencap", "-p"], **invisibledict
+                thread_id, ["exec-out", "screencap", "-p"], **invisibledict
             ).stdout
         else:
             image_bytes = _run_device_adb(
-                thread_id, ["shell", "screencap", "-p"]
+                thread_id, ["exec-out", "screencap", "-p"]
             ).stdout
         image_array=numpy.frombuffer(image_bytes, numpy.uint8)
         #sometime numpy returns empty
@@ -479,8 +479,68 @@ def locate(target,want, show=bool(0), msg=bool(0)):
     want,treshold,c_name=want[0],want[1],want[2]
     if target is None:
         return loc_pos
-    result=cv2.matchTemplate(target,want,cv2.TM_CCOEFF_NORMED)
-    location=numpy.where(result>=treshold)
+
+    target_height,target_width=target.shape[:2]
+    want_height,want_width=want.shape[:2]
+    if want_height > target_height or want_width > target_width:
+        return loc_pos
+
+    def full_match(search_target, search_want, threshold):
+        result=cv2.matchTemplate(search_target,search_want,cv2.TM_CCOEFF_NORMED)
+        return numpy.where(result>=threshold)
+
+    location=None
+    coarse_scale=0.5
+    can_prefilter = (
+        target_width * target_height >= want_width * want_height * 4
+        and int(want_width * coarse_scale) >= 8
+        and int(want_height * coarse_scale) >= 8
+    )
+    if can_prefilter:
+        coarse_target=cv2.resize(
+            target,
+            (int(target_width * coarse_scale), int(target_height * coarse_scale)),
+            interpolation=cv2.INTER_AREA,
+        )
+        coarse_want=cv2.resize(
+            want,
+            (int(want_width * coarse_scale), int(want_height * coarse_scale)),
+            interpolation=cv2.INTER_AREA,
+        )
+        coarse_result=cv2.matchTemplate(coarse_target,coarse_want,cv2.TM_CCOEFF_NORMED)
+        coarse_location=numpy.where(coarse_result>=max(0.0,treshold-0.05))
+
+        regions=[]
+        previous_coarse_x=-999
+        previous_coarse_y=-999
+        coarse_x_scale=target_width/coarse_target.shape[1]
+        coarse_y_scale=target_height/coarse_target.shape[0]
+        for coarse_x,coarse_y in zip(coarse_location[1],coarse_location[0]):
+            if abs(coarse_x-previous_coarse_x)+abs(coarse_y-previous_coarse_y)<15:
+                continue
+            previous_coarse_x,previous_coarse_y=coarse_x,coarse_y
+            center_x=int((coarse_x+coarse_want.shape[1]/2)*coarse_x_scale)
+            center_y=int((coarse_y+coarse_want.shape[0]/2)*coarse_y_scale)
+            left=max(0,center_x-int(want_width*1.5))
+            right=min(target_width,center_x+int(want_width*1.5))
+            top=max(0,center_y-int(want_height*1.5))
+            bottom=min(target_height,center_y+int(want_height*1.5))
+            if right-left >= want_width and bottom-top >= want_height:
+                regions.append((left,top,right,bottom))
+
+        for left,top,right,bottom in regions:
+            region=target[top:bottom,left:right]
+            region_location=full_match(region,want,treshold)
+            for y,x in zip(region_location[0],region_location[1]):
+                if location is None:
+                    location=numpy.array([[],[]],dtype=numpy.int64)
+                location=numpy.concatenate((
+                    location,
+                    numpy.array([[y+top],[x+left]],dtype=numpy.int64),
+                ),axis=1)
+
+    if location is None or location.size == 0:
+        location=full_match(target,want,treshold)
     #textBrowser.append(location)
 
     if msg:  #显示正式寻找目标名称，调试时开启
@@ -491,14 +551,9 @@ def locate(target,want, show=bool(0), msg=bool(0)):
     n,ex,ey=1,0,0
     for pt in zip(*location[::-1]):    #其实这里经常是空的
         x,y=pt[0]+int(w/2),pt[1]+int(h/2)
-        if (x-ex)+(y-ey)<15:  #去掉邻近重复的点
+        if abs(x-ex)+abs(y-ey)<15:  #去掉邻近重复的点
             continue
         ex,ey=x,y
-
-        cv2.circle(target,(x,y),10,(0,0,255),3)
-
-        if msg:
-            textBrowser.append(c_name,'we find it !!! ,at',x,y)
 
         if scalar:
             x,y=int(x*scaling_factor),int(y*scaling_factor)
