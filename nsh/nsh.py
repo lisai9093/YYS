@@ -127,7 +127,7 @@ class Worker(QObject):
                 delta_t=tend-tstart
                 pts=action.locate(screen,self.imgs[name],0)
                 if pts or delta_t>t_max:
-                    h=640jkhhjkhjkjkhjhkjh 
+                    h=640
                     w=1136
                     tstart=time.perf_counter()
                     xy=100,random.randint(h-100,h-50)
