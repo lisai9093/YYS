@@ -349,6 +349,12 @@ def delete_saved_adb_port(config_path, port):
 
 
 if __name__ == '__main__':
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, 'w', encoding='utf-8')
+    if sys.stderr is None:
+        log_dir = os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) else os.path.dirname(os.path.abspath(__file__))
+        sys.stderr = open(os.path.join(log_dir, 'error.log'), 'a', encoding='utf-8')
+
     # 初始化设置
     # Try multiple locations for config.ini: current working dir, bundled resources, script dir
     candidates = [os.path.join(os.getcwd(), 'config.ini'), resource_path('config.ini'), os.path.join(os.path.abspath(os.path.dirname(__file__)), 'config.ini')]
