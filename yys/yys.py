@@ -122,7 +122,7 @@ class Worker(QObject):
             for i in ['jujue','queding',\
                       'tuposhangxian','shibai','ying','jiangli','jixu',\
                       'jingong','jingong2','jingong3',\
-                      'lingxunzhang','lingxunzhang2','lingxunzhang4',\
+                      'lingxunzhang','lingxunzhang2','lingxunzhang3',\
                       'shuaxin','zhunbei']:
                 want=self.imgs[i]
                 size = want[0].shape
