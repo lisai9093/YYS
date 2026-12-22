@@ -511,14 +511,9 @@ def locate(target,want, show=bool(0), msg=bool(0)):
         coarse_location=numpy.where(coarse_result>=max(0.0,treshold-0.05))
 
         regions=[]
-        previous_coarse_x=-999
-        previous_coarse_y=-999
         coarse_x_scale=target_width/coarse_target.shape[1]
         coarse_y_scale=target_height/coarse_target.shape[0]
         for coarse_x,coarse_y in zip(coarse_location[1],coarse_location[0]):
-            if abs(coarse_x-previous_coarse_x)+abs(coarse_y-previous_coarse_y)<15:
-                continue
-            previous_coarse_x,previous_coarse_y=coarse_x,coarse_y
             center_x=int((coarse_x+coarse_want.shape[1]/2)*coarse_x_scale)
             center_y=int((coarse_y+coarse_want.shape[0]/2)*coarse_y_scale)
             left=max(0,center_x-int(want_width*1.5))
@@ -528,7 +523,31 @@ def locate(target,want, show=bool(0), msg=bool(0)):
             if right-left >= want_width and bottom-top >= want_height:
                 regions.append((left,top,right,bottom))
 
-        for left,top,right,bottom in regions:
+        # Coarse matches for the same object often overlap. Merge those regions
+        # before the expensive full-resolution matchTemplate call.
+        merged_regions=[]
+        remaining_regions=sorted(regions)
+        while remaining_regions:
+            region=remaining_regions.pop(0)
+            changed=True
+            while changed:
+                changed=False
+                left,top,right,bottom=region
+                for index,(other_left,other_top,other_right,other_bottom) in enumerate(remaining_regions):
+                    if (left < other_right and right > other_left and
+                            top < other_bottom and bottom > other_top):
+                        region=(
+                            min(left,other_left),
+                            min(top,other_top),
+                            max(right,other_right),
+                            max(bottom,other_bottom),
+                        )
+                        remaining_regions.pop(index)
+                        changed=True
+                        break
+            merged_regions.append(region)
+
+        for left,top,right,bottom in merged_regions:
             region=target[top:bottom,left:right]
             region_location=full_match(region,want,treshold)
             for y,x in zip(region_location[0],region_location[1]):
