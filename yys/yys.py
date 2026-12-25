@@ -904,9 +904,9 @@ class Worker(QObject):
                 self.message_output('体力不足 ')
                 return
             
-            for i in ['jujue','querenyuhun','queding','hddianji','hdend',\
+            for i in ['jujue','querenyuhun','queding','hddianji','hdend','guanbi',\
                       'hdtiaozhan','hdtiaozhan2','hdfaxian','hdsousuo','hdsousuo2','zhunbei',\
-                      'shibai','jixu','liaotianguanbi','hdshengli']:
+                      'shibai','jixu','liaotianguanbi','ying','jiangli']:
                 want = self.imgs[i]
                 size = want[0].shape
                 h, w , ___ = size
@@ -923,7 +923,7 @@ class Worker(QObject):
                     #self.message_output('重复次数：',refresh)
                     self.message_output(i)
 
-                    t = 1
+                    t = random.randint(100,200) / 100
                     if 'hdtiaozhan' in i:
                         if refresh==0:
                             cishu=cishu+1
@@ -947,94 +947,7 @@ class Worker(QObject):
                     action.touch(xy,self.thread_id)
                     #self.message_output('等待时间：',t)
                     if self.sleep_fast(t): return
-
-    ##########################################################
-    #合成结界卡
-    def card(self):
-        last_click=''
-        refresh=0
-        while self.isRunning:
-            #截屏
-            screen=action.screenshot(self.thread_id)
-            
-            for i in ['taiyin2','sanshinei','taiyin3']:
-                want = self.imgs[i]
-                size = want[0].shape
-                h, w , ___ = size
-                target = screen
-                pts = action.locate(target,want,0)
-                if not len(pts) == 0:
-                    if last_click==i:
-                        refresh=refresh+1
-                    else:
-                        refresh=0
-                    last_click=i
-                    #self.message_output('重复次数：',refresh)
-                    if refresh>6:
-                        self.message_output('进攻次数上限')
-                        return
-                    
-                    self.message_output('结界卡*'+i)
-                    xy = action.cheat(pts[0], w/2, h-10)
-                    action.touch(xy,self.thread_id)
                     break
-            if len(pts) == 0:
-                    self.message_output('结界卡不足')
-                    return
-            
-
-            for i in range(2):
-                #截屏
-                im = np.array(mss.mss().grab(monitor))
-                screen = cv2.cvtColor(im, cv2.COLOR_BGRA2BGR)
-
-                want = self.imgs['taiyin']
-                size = want[0].shape
-                h, w , ___ = size
-                target = screen
-                pts = action.locate(target,want,0)
-                if len(pts) == 0:
-                    self.message_output('结界卡不足')
-                    return
-                else:
-                    if last_click==i:
-                        refresh=refresh+1
-                    else:
-                        refresh=0
-                    last_click='taiyin'
-                    #self.message_output('重复次数：',refresh)
-                    if refresh>6:
-                        self.message_output('进攻次数上限')
-                        return
-                    
-                    self.message_output('结界卡'+i)
-                    xy = action.cheat(pts[0], w/2, h-10 )
-                    action.touch(xy,self.thread_id)
-
-            #截屏
-            screen=action.screenshot(self.thread_id)
-
-            want = self.imgs['hecheng']
-            size = want[0].shape
-            h, w , ___ = size
-            target = screen
-            pts = action.locate(target,want,0)
-            if not len(pts) == 0:
-                if last_click==i:
-                    refresh=refresh+1
-                else:
-                    refresh=0
-                last_click='hecheng'
-                #self.message_output('重复次数：',refresh)
-                if refresh>6:
-                    self.message_output('进攻次数上限')
-                    return
-                
-                self.message_output('合成中。。。')
-                xy = action.cheat(pts[0], w, h-10 )
-                action.touch(xy,self.thread_id)
-
-            time.sleep(1)
 
     ##########################################################
     #抽卡
@@ -1062,46 +975,6 @@ class Worker(QObject):
                 t = random.randint(10,30) / 100
                 if self.sleep_fast(t): return
 
-    ##########################################################
-    #蓝蛋升级
-    def shengxing(self):
-        last_click=''
-        cishu=0
-        refresh=0
-        while self.isRunning:
-            #截屏
-            screen=action.screenshot(self.thread_id)
-                
-            for i in ['jineng','jixushengxing',\
-                      'jixuyucheng','querenshengxing']:
-                want = self.imgs[i]
-                size = want[0].shape
-                h, w , ___ = size
-                target = screen
-                pts = action.locate(target,want,0)
-                if not len(pts) == 0:
-                    if last_click==i:
-                        refresh=refresh+1
-                    else:
-                        refresh=0
-                    last_click=i
-                    #self.message_output('重复次数：',refresh)
-                    if refresh>6:
-                        self.message_output('进攻次数上限')
-                        return
-                    
-                    self.message_output('升级中。。。'+i)
-                    xy = action.cheat(pts[0], w, h-10 )
-                    action.touch(xy,self.thread_id)
-                    if i=='querenshengxing':
-                        if refresh==0:
-                            cishu=cishu+1
-                        self.message_output('升级个数：'+str(cishu)+'/'+str(self.cishu_max))
-                        t = random.randint(250,350) / 100
-                    else:
-                        t = random.randint(20,100) / 100
-                        
-                    if self.sleep_fast(t): return
                     
     ##########################################################
     #秘境召唤
