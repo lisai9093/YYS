@@ -175,7 +175,8 @@ class MainWindow(QMainWindow):
     def stop_task(self, thread_id):
         tab = self.tab[thread_id]
         tab.pushButton_start.setText('开始')
-        tab.pushButton_start.setEnabled(False)
+        tab.pushButton_start.setEnabled(True)
+        tab.pushButton_restart.setEnabled(True)
         if self.workers[thread_id] is not None:
             self.workers[thread_id].isRunning = False
         self.isRunning[thread_id] = False
@@ -236,31 +237,37 @@ class MainWindow(QMainWindow):
         tab.pushButton_restart.setEnabled(False)
         self.workers[thread_id].start_task.emit(index, run_count)
     def thread_finished(self,thread_id):
-        textBrowser=self.tab[thread_id].textBrowser
-        pushButton_start=self.tab[thread_id].pushButton_start
-        pushButton_restart=self.tab[thread_id].pushButton_restart
-        # Thread stays alive - just update UI (don't quit or delete)
-        self.workers[thread_id].isRunning=False
-        self.isRunning[thread_id]=False
+        tab = self.tab[thread_id]
+        textBrowser = tab.textBrowser
+        pushButton_start = tab.pushButton_start
+        pushButton_restart = tab.pushButton_restart
+        try:
+            # Thread stays alive - just update UI (don't quit or delete)
+            if self.workers[thread_id] is not None:
+                self.workers[thread_id].isRunning = False
+            self.isRunning[thread_id] = False
 
-        #计时
-        t_end = time.time()
-        if self.t_start[thread_id]:
-            hours, rem = divmod(t_end-self.t_start[thread_id], 3600)
-            minutes, seconds = divmod(rem, 60)
-            textBrowser.append('运行时间：{:0>2}:{:0>2}:{:0>2}'.format(int(hours),int(minutes),int(seconds)))
-        textBrowser.append(datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
-        #更新日志/按键
-        pushButton_start.setText('开始')
-        pushButton_restart.setEnabled(True)
-        textBrowser.append('脚本已结束！')
-        if action.devices_tab[thread_id] is None:
-            self.tabWidget.setTabText(thread_id, f'设备{thread_id+1}：桌面版')
-            pushButton_restart.setText('连接ADB')
-        action.alarm(1)
-        
-        pushButton_start.setEnabled(True)
-        pushButton_restart.setEnabled(True)
+            #计时
+            t_end = time.time()
+            if self.t_start[thread_id]:
+                hours, rem = divmod(t_end-self.t_start[thread_id], 3600)
+                minutes, seconds = divmod(rem, 60)
+                textBrowser.append('运行时间：{:0>2}:{:0>2}:{:0>2}'.format(int(hours),int(minutes),int(seconds)))
+            textBrowser.append(datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+            textBrowser.append('脚本已结束！')
+            if action.devices_tab[thread_id] is None:
+                self.tabWidget.setTabText(thread_id, f'设备{thread_id+1}：桌面版')
+                pushButton_restart.setText('连接ADB')
+            action.alarm(1)
+        except Exception as error:
+            textBrowser.append(f'更新结束状态失败：{error}')
+        finally:
+            pushButton_start.setText('开始')
+            pushButton_start.setEnabled(True)
+            pushButton_restart.setEnabled(True)
+            self.isRunning[thread_id] = False
+            if self.workers[thread_id] is not None:
+                self.workers[thread_id].isRunning = False
     
     #屏幕截图和保存
     def screen_show(self,thread_id):

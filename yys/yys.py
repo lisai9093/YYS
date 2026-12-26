@@ -5,7 +5,7 @@ import action
 class Worker(QObject):
     finished = pyqtSignal(int)
     progress = pyqtSignal(str,int)
-    start_task = pyqtSignal(int, int)  # Signal to start task with parameters
+    start_task = pyqtSignal(int, object)  # Preserve finite counts and float('inf')
     
     def __init__(self,thread_id=None,index=None,cishu_max=None,load_images=True):
         super().__init__()
