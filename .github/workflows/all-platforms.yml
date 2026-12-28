@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Existing v-prefixed tag to build and release (for example v1.2.3)'
-        required: false
+        description: 'New or existing v-prefixed tag (for example v1.2.3)'
+        required: true
         type: string
   push:
     tags:
@@ -33,14 +33,15 @@ jobs:
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             tag="$MANUAL_TAG"
             if [[ -z "$tag" || "$tag" != v* || "$tag" == *'*'* || "$tag" == *'?'* || "$tag" == *'['* ]]; then
-              echo "::error::release_tag must be an exact existing tag beginning with v (for example v1.2.3); do not enter a wildcard."
+                echo "::error::release_tag must be an exact tag beginning with v (for example v1.2.3); do not enter a wildcard."
               exit 1
             fi
-            if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
-              echo "::error::Tag '$tag' was not found."
-              exit 1
+              if gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags" --jq '.[].ref' |
+                grep -Fx "refs/tags/$tag" >/dev/null; then
+                echo "checkout_ref=$tag" >> "$GITHUB_OUTPUT"
+              else
+                echo "checkout_ref=$PUSH_REF" >> "$GITHUB_OUTPUT"
             fi
-            echo "checkout_ref=$tag" >> "$GITHUB_OUTPUT"
           else
             echo "checkout_ref=$PUSH_REF" >> "$GITHUB_OUTPUT"
           fi
@@ -117,6 +118,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          RELEASE_TARGET: ${{ github.sha }}
         shell: bash
         run: |
           if gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -124,6 +126,7 @@ jobs:
           else
             gh release create "$RELEASE_TAG" YYS-macos YYS-windows.exe \
               --title "YYS $RELEASE_TAG" \
+              --target "$RELEASE_TARGET" \
               --generate-notes \
               -R "$GITHUB_REPOSITORY"
           fi
