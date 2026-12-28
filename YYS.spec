@@ -13,7 +13,7 @@ a = Analysis(
         ('nsh', 'nsh'),
         ('extra', 'extra'),
     ],
-    hiddenimports=[],
+    hiddenimports=['yys', 'nsh'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
