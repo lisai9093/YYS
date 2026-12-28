@@ -48,16 +48,7 @@ jobs:
 
   build:
     needs: resolve
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            artifact: YYS-macos
-          - os: windows-latest
-            artifact: YYS-windows
-
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
 
     steps:
       - uses: actions/checkout@v4
@@ -76,18 +67,10 @@ jobs:
       - name: Build
         run: pyinstaller --clean --noconfirm YYS.spec
 
-      - name: Upload macOS executable
-        if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.artifact }}
-          path: dist/YYS
-
       - name: Upload Windows executable
-        if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
+          name: YYS-windows
           path: dist/YYS.exe
 
   release:
@@ -103,16 +86,15 @@ jobs:
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: YYS-*
+          name: YYS-windows
           path: release-files
 
       - name: Stage release assets
         shell: bash
         run: |
           set -e
-          cp release-files/YYS-macos/YYS YYS-macos
-          cp release-files/YYS-windows/YYS.exe YYS-windows.exe
-          ls -lh YYS-macos YYS-windows.exe
+          cp release-files/YYS.exe YYS-windows.exe
+          ls -lh YYS-windows.exe
 
       - name: Publish GitHub Release
         env:
@@ -122,9 +104,9 @@ jobs:
         shell: bash
         run: |
           if gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" YYS-macos YYS-windows.exe --clobber -R "$GITHUB_REPOSITORY"
+            gh release upload "$RELEASE_TAG" YYS-windows.exe --clobber -R "$GITHUB_REPOSITORY"
           else
-            gh release create "$RELEASE_TAG" YYS-macos YYS-windows.exe \
+            gh release create "$RELEASE_TAG" YYS-windows.exe \
               --title "YYS $RELEASE_TAG" \
               --target "$RELEASE_TARGET" \
               --generate-notes \
