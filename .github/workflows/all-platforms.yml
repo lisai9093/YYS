@@ -15,7 +15,38 @@ permissions:
   contents: write
 
 jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      checkout_ref: ${{ steps.resolve.outputs.checkout_ref }}
+
+    steps:
+      - name: Resolve checkout ref
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          MANUAL_TAG: ${{ inputs.release_tag }}
+          PUSH_REF: ${{ github.ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            tag="$MANUAL_TAG"
+            if [[ -z "$tag" || "$tag" != v* || "$tag" == *'*'* || "$tag" == *'?'* || "$tag" == *'['* ]]; then
+              echo "::error::release_tag must be an exact existing tag beginning with v (for example v1.2.3); do not enter a wildcard."
+              exit 1
+            fi
+            if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+              echo "::error::Tag '$tag' was not found."
+              exit 1
+            fi
+            echo "checkout_ref=$tag" >> "$GITHUB_OUTPUT"
+          else
+            echo "checkout_ref=$PUSH_REF" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: resolve
     strategy:
       fail-fast: false
       matrix:
@@ -30,7 +61,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_tag || github.ref }}
+          ref: ${{ needs.resolve.outputs.checkout_ref }}
 
       - uses: actions/setup-python@v5
         with:
@@ -60,10 +91,14 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
-    needs: build
+    needs: [resolve, build]
     runs-on: ubuntu-latest
 
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.checkout_ref }}
+
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
@@ -84,10 +119,11 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         shell: bash
         run: |
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" YYS-macos YYS-windows.exe --clobber
+          if gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" YYS-macos YYS-windows.exe --clobber -R "$GITHUB_REPOSITORY"
           else
             gh release create "$RELEASE_TAG" YYS-macos YYS-windows.exe \
               --title "YYS $RELEASE_TAG" \
-              --generate-notes
+              --generate-notes \
+              -R "$GITHUB_REPOSITORY"
           fi
