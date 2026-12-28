@@ -66,6 +66,8 @@ jobs:
 
       - name: Build
         run: pyinstaller --clean --noconfirm YYS.spec
+        env:
+          YYS_VERSION: ${{ inputs.release_tag || github.ref_name }}
 
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4

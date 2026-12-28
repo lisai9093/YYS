@@ -6,6 +6,12 @@ import os
 import shutil
 import sys
 import time
+import json
+import re
+import tempfile
+import subprocess
+import urllib.request
+import urllib.error
 from functools import partial
 from PyQt6.uic import loadUi
 from PyQt6.QtWidgets import (
@@ -21,6 +27,10 @@ from PyQt6.QtCore import QThread, pyqtSignal, QMutex, Qt, QTimer
 from PyQt6.QtGui import QIcon
 import action
 
+GITHUB_REPOSITORY = 'lisai9093/YYS'
+WINDOWS_RELEASE_ASSET = 'YYS-windows.exe'
+APP_VERSION = os.environ.get('YYS_VERSION', 'dev')
+
 
 def resource_path(rel_path: str) -> str:
     """Return absolute path to resource, whether running from source or PyInstaller bundle."""
@@ -33,6 +43,67 @@ def resource_path(rel_path: str) -> str:
 
 #global variables
 mutex = QMutex()
+
+def version_tuple(version):
+    numbers = re.findall(r'\d+', version or '')
+    if not numbers:
+        return (0,)
+    return tuple(int(number) for number in numbers)
+
+
+class UpdateCheckWorker(QThread):
+    result = pyqtSignal(object)
+    error = pyqtSignal(str)
+
+    def run(self):
+        url = f'https://api.github.com/repos/{GITHUB_REPOSITORY}/releases/latest'
+        request = urllib.request.Request(
+            url,
+            headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'YYS-Updater'},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                release = json.loads(response.read().decode('utf-8'))
+            asset = next(
+                (item for item in release.get('assets', [])
+                 if item.get('name') == WINDOWS_RELEASE_ASSET),
+                None,
+            )
+            if asset is None:
+                self.error.emit(f'最新 Release 中未找到 {WINDOWS_RELEASE_ASSET}')
+                return
+            if not asset.get('browser_download_url'):
+                self.error.emit('最新 Release 未提供可下载地址')
+                return
+            self.result.emit(release)
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, json.JSONDecodeError) as error:
+            self.error.emit(str(error))
+
+
+class UpdateDownloadWorker(QThread):
+    finished_download = pyqtSignal(str)
+    error = pyqtSignal(str)
+
+    def __init__(self, url, destination):
+        super().__init__()
+        self.url = url
+        self.destination = destination
+
+    def run(self):
+        request = urllib.request.Request(
+            self.url,
+            headers={'Accept': 'application/octet-stream', 'User-Agent': 'YYS-Updater'},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response, open(self.destination, 'wb') as output:
+                shutil.copyfileobj(response, output)
+            self.finished_download.emit(self.destination)
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError) as error:
+            try:
+                os.remove(self.destination)
+            except OSError:
+                pass
+            self.error.emit(str(error))
 
 ####################################################
 #多线程
@@ -101,8 +172,124 @@ class MainWindow(QMainWindow):
         #self.tabWidget.currentChanged.connect(self.tab_changed)
         # Set the tab widget as the central widget
         self.setCentralWidget(self.tabWidget)
+        help_menu = self.menuBar().addMenu('帮助')
+        update_action = help_menu.addAction('检查更新')
+        update_action.triggered.connect(self.check_for_updates)
         #自动检测ADB设备
         action.init_thread_variable(nthread)
+
+    def check_for_updates(self):
+        if not getattr(sys, 'frozen', False) or os.name != 'nt':
+            QMessageBox.information(self, '检查更新', '自动更新仅适用于打包后的 Windows 可执行文件。')
+            return
+
+        self.update_check_worker = UpdateCheckWorker()
+        self.update_check_worker.result.connect(self._on_update_release_found)
+        self.update_check_worker.error.connect(
+            lambda message: QMessageBox.warning(self, '检查更新失败', message)
+        )
+        self.update_check_worker.start()
+
+    def _on_update_release_found(self, release):
+        latest_version = release.get('tag_name', '')
+        if version_tuple(latest_version) <= version_tuple(APP_VERSION):
+            QMessageBox.information(
+                self,
+                '检查更新',
+                f'当前已是最新版本（{APP_VERSION}）。',
+            )
+            return
+
+        asset = next(
+            item for item in release.get('assets', [])
+            if item.get('name') == WINDOWS_RELEASE_ASSET
+        )
+        answer = QMessageBox.question(
+            self,
+            '发现新版本',
+            f'发现新版本 {latest_version}（当前 {APP_VERSION}）。\n是否下载并更新？',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+        descriptor, destination = tempfile.mkstemp(
+            prefix='.YYS-update-', suffix='.exe', dir=exe_dir
+        )
+        os.close(descriptor)
+        self.update_download_worker = UpdateDownloadWorker(
+            asset['browser_download_url'], destination
+        )
+        self.update_download_worker.finished_download.connect(self._install_downloaded_update)
+        self.update_download_worker.error.connect(
+            lambda message: QMessageBox.warning(self, '更新下载失败', message)
+        )
+        self.update_download_worker.start()
+
+    def _install_downloaded_update(self, downloaded_exe):
+        if not os.path.isfile(downloaded_exe):
+            QMessageBox.warning(self, '更新失败', '下载的更新文件不存在。')
+            return
+
+        current_exe = os.path.abspath(sys.executable)
+        old_exe = current_exe + '.old'
+        helper_dir = tempfile.mkdtemp(prefix='YYS-updater-')
+        helper_path = os.path.join(helper_dir, 'update.ps1')
+        helper_script = r'''
+param([int]$TargetPID, [string]$App, [string]$NewExe, [string]$OldExe)
+$deadline = (Get-Date).AddSeconds(120)
+while ((Get-Process -Id $TargetPID -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 250
+}
+if (Get-Process -Id $TargetPID -ErrorAction SilentlyContinue) {
+    exit 1
+}
+Remove-Item -LiteralPath $OldExe -Force -ErrorAction SilentlyContinue
+try {
+    Move-Item -LiteralPath $App -Destination $OldExe -Force
+    Move-Item -LiteralPath $NewExe -Destination $App -Force
+} catch {
+    if ((Test-Path -LiteralPath $OldExe) -and !(Test-Path -LiteralPath $App)) {
+        Move-Item -LiteralPath $OldExe -Destination $App -Force
+    }
+    exit 1
+}
+Start-Process -FilePath $App -WorkingDirectory (Split-Path -Parent $App)
+Start-Sleep -Milliseconds 500
+Remove-Item -LiteralPath $OldExe -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
+'''.lstrip()
+        with open(helper_path, 'w', encoding='utf-8') as helper:
+            helper.write(helper_script)
+
+        powershell = os.path.join(
+            os.environ.get('SystemRoot', r'C:\Windows'),
+            r'System32\WindowsPowerShell\v1.0\powershell.exe',
+        )
+        if not os.path.isfile(powershell):
+            powershell = 'powershell.exe'
+        try:
+            creation_flags = 0x00000008 | 0x08000000
+            subprocess.Popen(
+                [
+                    powershell,
+                    '-NoProfile',
+                    '-ExecutionPolicy', 'Bypass',
+                    '-File', helper_path,
+                    '-TargetPID', str(os.getpid()),
+                    '-App', current_exe,
+                    '-NewExe', downloaded_exe,
+                    '-OldExe', old_exe,
+                ],
+                close_fds=True,
+                creationflags=creation_flags,
+            )
+        except OSError as error:
+            QMessageBox.warning(self, '更新失败', f'无法启动更新程序：{error}')
+            return
+
+        QApplication.instance().quit()
 
     def save_adb_port(self, port):
         save_adb_port(self.adb_config_path, port)

@@ -1,5 +1,19 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import os
+
+runtime_hooks = []
+build_version = os.environ.get('YYS_VERSION')
+if build_version:
+    hook_dir = os.path.join(SPECPATH, 'build')
+    os.makedirs(hook_dir, exist_ok=True)
+    version_hook = os.path.join(hook_dir, 'yys_version_runtime.py')
+    with open(version_hook, 'w', encoding='utf-8') as hook_file:
+        hook_file.write(
+            "import os\n"
+            f"os.environ['YYS_VERSION'] = {build_version!r}\n"
+        )
+    runtime_hooks = [version_hook]
 
 a = Analysis(
     ['main.py'],
@@ -16,7 +30,7 @@ a = Analysis(
     hiddenimports=['yys', 'nsh'],
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=[],
+    runtime_hooks=runtime_hooks,
     excludes=[],
     noarchive=False,
     optimize=0,
